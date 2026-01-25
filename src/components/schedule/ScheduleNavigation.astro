@@ -1,0 +1,49 @@
+---
+import Button from '../ui/Button.astro';
+
+interface Props {
+	currentSchedule: number;
+	totalSchedules: number;
+}
+
+const { currentSchedule, totalSchedules } = Astro.props;
+---
+
+<div class="schedule-navigation flex items-center justify-center gap-4 mb-4">
+	<Button 
+		variant="secondary" 
+		size="sm"
+		disabled={currentSchedule === 0}
+		id="prev-schedule"
+	>
+		← Previ
+	</Button>
+	
+	<span class="schedule-counter text-sm font-medium">
+		{totalSchedules > 0 
+			? `Horari ${currentSchedule + 1} de ${totalSchedules}`
+			: "No s'han trobat horaris possibles"
+		}
+	</span>
+	
+	<Button 
+		variant="secondary" 
+		size="sm"
+		disabled={currentSchedule >= totalSchedules - 1}
+		id="next-schedule"
+	>
+		Següent →
+	</Button>
+</div>
+
+<div class="schedule-jump flex items-center justify-center gap-2 mb-4">
+	<label for="schedule-index" class="text-sm">Vés a l'horari:</label>
+	<input 
+		type="number" 
+		id="schedule-index" 
+		min="1" 
+		max={totalSchedules}
+		value={currentSchedule + 1}
+		class="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
+	/>
+</div>

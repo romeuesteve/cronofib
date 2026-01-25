@@ -1,0 +1,603 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { fibApi } from '../lib/fib-api.js';
+import SubjectSearch from '../components/search/SubjectSearch.astro';
+import ScheduleTable from '../components/schedule/ScheduleTable.astro';
+import ScheduleNavigation from '../components/schedule/ScheduleNavigation.astro';
+import { URLStateManager, UserPreferences } from '../lib/utils.js';
+
+// Get subjects from API
+const subjects = await fibApi.getSubjects();
+
+// Load initial state from URL
+const initialState = URLStateManager.loadFromURL();
+const { selectedSubjects: initialSubjects, options: initialOptions } = initialState;
+
+// Load user preferences
+const userPrefs = {
+	sameGroup: UserPreferences.load('sameGroup', true),
+	showCapacity: UserPreferences.load('showCapacity', true),
+	deactivateFullGroups: UserPreferences.load('deactivateFullGroups', true),
+	deadHours: UserPreferences.load('deadHours', 0),
+	freeDays: UserPreferences.load('freeDays', 0),
+	...initialOptions
+};
+---
+
+<Layout title="CronoFIB - Generador d'Horaris">
+	<main class="min-h-screen bg-gray-50">
+		<div class="container mx-auto px-4 py-8">
+			<header class="text-center mb-8">
+				<h1 class="text-4xl font-bold text-gray-800 mb-2">⏳ CronoFIB ⏳</h1>
+				<p class="text-gray-600">Obtén un bon horari!</p>
+			</header>
+
+			<div class="grid md:grid-cols-2 gap-8">
+				<!-- Left Column: Subject Selection -->
+				<div class="space-y-6">
+					<section>
+						<h2 class="text-xl font-semibold mb-4">Selecció d'Assignatures</h2>
+						<SubjectSearch subjects={subjects} />
+						<div id="selected-subjects-container" class="mt-6">
+							<!-- Subject cards will be added here dynamically -->
+						</div>
+					</section>
+
+					<section>
+						<h3 class="text-lg font-semibold mb-3">Opcions</h3>
+						<div class="space-y-2">
+							<label class="flex items-center">
+								<input 
+									type="checkbox" 
+									id="deactivate-full-groups"
+									checked={userPrefs.deactivateFullGroups}
+									class="mr-2"
+								/>
+								<span class="text-sm">Desactiva grups sense places</span>
+							</label>
+						</div>
+					</section>
+				</div>
+
+				<!-- Right Column: Schedule Display -->
+				<div class="space-y-6">
+					<section>
+						<h2 class="text-xl font-semibold mb-4">Horari Generat</h2>
+						
+						<ScheduleNavigation 
+							currentSchedule={0}
+							totalSchedules={0}
+						/>
+						
+						<div id="schedule-container">
+							<ScheduleTable 
+								schedule={{}}
+								showCapacity={userPrefs.showCapacity}
+								selectedSubjects={initialSubjects}
+							/>
+						</div>
+
+						<div class="mt-6 space-y-3">
+							<h3 class="text-lg font-semibold">Opcions de Visualització</h3>
+							
+							<label class="flex items-center">
+								<input 
+									type="checkbox" 
+									id="same-group"
+									checked={userPrefs.sameGroup}
+									class="mr-2"
+								/>
+								<span class="text-sm">Mateix grup de teoria i pràctiques</span>
+							</label>
+							
+							<label class="flex items-center">
+								<input 
+									type="checkbox" 
+									id="show-capacity"
+									checked={userPrefs.showCapacity}
+									class="mr-2"
+								/>
+								<span class="text-sm">Veure ocupació (Places lliures/Places Totals)</span>
+							</label>
+							
+							<button 
+								type="button" 
+								id="update-capacity"
+								class="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
+							>
+								Actualitza places
+							</button>
+						</div>
+
+						<div class="mt-6">
+							<h3 class="text-lg font-semibold mb-3">Ordenació d'Horaris</h3>
+							<p class="text-sm text-gray-600 mb-4">
+								Selecciona entre 1 i 10 les característiques per ordenar de més a menys rellevant
+							</p>
+							
+							<div class="space-y-2">
+								<div class="flex items-center gap-2">
+									<input 
+										type="number" 
+										id="dead-hours" 
+										min="0" 
+										max="10" 
+										value={userPrefs.deadHours}
+										class="w-16 px-2 py-1 border border-gray-300 rounded text-sm"
+									/>
+									<label for="dead-hours" class="text-sm">Evitar hores mortes</label>
+								</div>
+								
+								<div class="flex items-center gap-2">
+									<input 
+										type="number" 
+										id="free-days" 
+										min="0" 
+										max="10" 
+										value={userPrefs.freeDays}
+										class="w-16 px-2 py-1 border border-gray-300 rounded text-sm"
+									/>
+									<label for="free-days" class="text-sm">Dia lliure</label>
+								</div>
+							</div>
+						</div>
+					</section>
+				</div>
+			</div>
+		</div>
+	</main>
+
+	<!-- Client-side script for interactivity -->
+	<script>
+		import { fibApi } from '../lib/fib-api.js';
+		import { scheduleGenerator } from '../lib/schedule-generator.js';
+		import { 
+			generateSubjectColor, 
+			shouldUseBlackText,
+			parseSubjectGroups,
+			parseSubjectHours,
+			parseSubjectCapacity,
+			URLStateManager,
+			UserPreferences
+		} from '../lib/utils.js';
+
+		// Global state
+		let selectedSubjects = {};
+		let capacityData = {};
+		let schedules = [];
+		let currentScheduleIndex = 0;
+
+		// Initialize from URL parameters
+		async function initializeFromURL() {
+			try {
+				const { selectedSubjects: urlSubjects, options: urlOptions } = URLStateManager.loadFromURL();
+				
+				if (Object.keys(urlSubjects).length > 0) {
+					for (const subject of Object.keys(urlSubjects)) {
+						const subjectData = await fibApi.getSubjectData(subject);
+						const capacity = await fibApi.getCapacity();
+						
+						if (subjectData && capacity) {
+							await addSubjectFromURL(subject, urlSubjects[subject], subjectData, capacity);
+						}
+					}
+				}
+			} catch (error) {
+				console.error('Error loading from URL:', error);
+			}
+		}
+
+		async function addSubjectFromURL(subject, groups, subjectData, capacity) {
+			selectedSubjects[subject] = {};
+			const assigGroups = parseSubjectGroups(subjectData);
+			
+			for (const groupArray of assigGroups) {
+				for (const group of groupArray) {
+					if (groups[group]) {
+						selectedSubjects[subject][group] = {
+							schedule: parseSubjectHours(subjectData, group),
+							capacity: parseSubjectCapacity(capacity, subject, group)
+						};
+					}
+				}
+			}
+			
+			createSubjectCard(subject, subjectData, capacity);
+			generateSchedules();
+		}
+
+		// Subject search functionality
+		function setupSearch() {
+			const searchInput = document.getElementById('subject-search');
+			const dropdown = document.getElementById('subject-dropdown');
+			
+			searchInput.addEventListener('input', (e) => {
+				const input = e.target.value.toUpperCase();
+				const items = dropdown.querySelectorAll('.subject-item');
+				
+				items.forEach(item => {
+					const subject = item.dataset.subject;
+					const matches = subject.includes(input);
+					item.style.display = matches ? 'block' : 'none';
+				});
+				
+				dropdown.classList.toggle('show', input.length > 0);
+			});
+			
+			searchInput.addEventListener('keydown', (e) => {
+				if (e.key === 'Enter') {
+					const visibleItems = Array.from(dropdown.querySelectorAll('.subject-item'))
+						.filter(item => item.style.display !== 'none');
+					
+					if (visibleItems.length > 0) {
+						const subject = visibleItems[0].dataset.subject;
+						addSubject(subject);
+						searchInput.value = '';
+						dropdown.classList.remove('show');
+					}
+				}
+			});
+			
+			dropdown.addEventListener('click', (e) => {
+				const item = e.target.closest('.subject-item');
+				if (item) {
+					const subject = item.dataset.subject;
+					addSubject(subject);
+					searchInput.value = '';
+					dropdown.classList.remove('show');
+				}
+			});
+			
+			// Close dropdown when clicking outside
+			document.addEventListener('click', (e) => {
+				if (!e.target.closest('.subject-search-container')) {
+					dropdown.classList.remove('show');
+				}
+			});
+		}
+
+		async function addSubject(subject) {
+			if (selectedSubjects[subject]) return;
+			
+			try {
+				const [subjectData, capacity] = await Promise.all([
+					fibApi.getSubjectData(subject),
+					fibApi.getCapacity()
+				]);
+				
+				if (subjectData && capacity) {
+					selectedSubjects[subject] = {};
+					createSubjectCard(subject, subjectData, capacity);
+					updateURLState();
+					generateSchedules();
+				}
+			} catch (error) {
+				console.error('Error adding subject:', error);
+			}
+		}
+
+		function createSubjectCard(subject, subjectData, capacity) {
+			const container = document.getElementById('selected-subjects-container');
+			const assigGroups = parseSubjectGroups(subjectData);
+			const subjectColor = generateSubjectColor(subject);
+			const textColorClass = shouldUseBlackText(subjectColor) ? 'text-black' : 'text-white';
+			
+			const card = document.createElement('div');
+			card.className = 'subject-card rounded-lg shadow-md p-4 mb-4 opacity-0 transform -translate-y-2';
+			card.style.backgroundColor = subjectColor;
+			card.dataset.subject = subject;
+			
+			const subjectGroups = {};
+			assigGroups.forEach(groupArray => {
+				groupArray.forEach(group => {
+					const groupCapacity = parseSubjectCapacity(capacity, subject, group);
+					subjectGroups[group] = {
+						schedule: parseSubjectHours(subjectData, group),
+						capacity: groupCapacity
+					};
+				});
+			});
+			
+			card.innerHTML = `
+				<div class="subject-header flex justify-between items-center mb-3">
+					<h3 class="subject-title text-lg font-bold ${textColorClass}">${subject}</h3>
+					<button class="delete-btn bg-transparent border-none ${textColorClass} hover:text-red-600 cursor-pointer text-xl leading-none transition-colors" aria-label="Delete assignment">×</button>
+				</div>
+				<div class="groups-container">
+					${assigGroups.map(groupArray => `
+						<div class="group-section mb-2">
+							${groupArray.map(group => {
+								const isFull = subjectGroups[group]?.capacity?.places_lliures === 0;
+								const capacityText = subjectGroups[group]?.capacity 
+									? `(${subjectGroups[group].capacity.places_lliures}/${subjectGroups[group].capacity.places_totals})`
+									: '';
+								
+								return `
+									<label class="group-checkbox inline-flex items-center mr-3 mb-1">
+										<input type="checkbox" class="mr-2" data-group="${group}" ${isFull ? 'disabled' : ''}>
+										<span class="${textColorClass} px-2 py-1 rounded text-sm bg-black bg-opacity-10">
+											${group} ${capacityText}
+										</span>
+									</label>
+								`;
+							}).join('')}
+						</div>
+					`).join('')}
+				</div>
+			`;
+			
+			// Add event listeners
+			const deleteBtn = card.querySelector('.delete-btn');
+			deleteBtn.addEventListener('click', () => removeSubject(subject, card));
+			
+			const checkboxes = card.querySelectorAll('input[type="checkbox"]');
+			checkboxes.forEach(checkbox => {
+				checkbox.addEventListener('change', (e) => {
+					const group = e.target.dataset.group;
+					if (e.target.checked) {
+						selectedSubjects[subject][group] = subjectGroups[group];
+					} else {
+						delete selectedSubjects[subject][group];
+					}
+					updateURLState();
+					generateSchedules();
+				});
+			});
+			
+			container.appendChild(card);
+			
+			// Animate in
+			requestAnimationFrame(() => {
+				card.classList.add('opacity-100', 'translate-y-0', 'transition-all', 'duration-300');
+			});
+		}
+
+		function removeSubject(subject, cardElement) {
+			delete selectedSubjects[subject];
+			
+			// Animate out
+			cardElement.classList.add('opacity-0', 'transform', '-translate-y-2', 'scale-95');
+			
+			setTimeout(() => {
+				cardElement.remove();
+			}, 300);
+			
+			updateURLState();
+			generateSchedules();
+		}
+
+		function generateSchedules() {
+			const sameGroup = document.getElementById('same-group').checked;
+			const options = { sameGroup };
+			
+			schedules = scheduleGenerator.generateSchedules(selectedSubjects, options);
+			
+			if (schedules.length > 0) {
+				schedules = scheduleGenerator.sortSchedules(schedules, {
+					deadHoursWeight: parseInt(document.getElementById('dead-hours').value) || 0,
+					freeDaysWeight: parseInt(document.getElementById('free-days').value) || 0
+				});
+			}
+			
+			currentScheduleIndex = 0;
+			updateScheduleDisplay();
+		}
+
+		function updateScheduleDisplay() {
+			const scheduleTable = document.querySelector('#schedule-container');
+			const navigation = document.querySelector('.schedule-navigation');
+			const currentSchedule = schedules[currentScheduleIndex] || {};
+			const showCapacity = document.getElementById('show-capacity').checked;
+			
+			// Update navigation
+			navigation.innerHTML = `
+				<div class="schedule-navigation flex items-center justify-center gap-4 mb-4">
+					<button class="bg-gray-200 text-gray-900 px-3 py-2 rounded-md hover:bg-gray-300 transition-colors text-sm disabled:opacity-50" ${currentScheduleIndex === 0 ? 'disabled' : ''} onclick="previousSchedule()">
+						← Previ
+					</button>
+					<span class="schedule-counter text-sm font-medium">
+						${schedules.length > 0 ? `Horari ${currentScheduleIndex + 1} de ${schedules.length}` : "No s'han trobat horaris possibles"}
+					</span>
+					<button class="bg-gray-200 text-gray-900 px-3 py-2 rounded-md hover:bg-gray-300 transition-colors text-sm disabled:opacity-50" ${currentScheduleIndex >= schedules.length - 1 ? 'disabled' : ''} onclick="nextSchedule()">
+						Següent →
+					</button>
+				</div>
+				<div class="schedule-jump flex items-center justify-center gap-2 mb-4">
+					<label for="schedule-index" class="text-sm">Vés a l'horari:</label>
+					<input type="number" id="schedule-index" min="1" max="${schedules.length}" value="${currentScheduleIndex + 1}" class="w-16 px-2 py-1 text-sm border border-gray-300 rounded" onchange="goToSchedule(this.value)">
+				</div>
+			`;
+			
+			// Update schedule table
+			const hours = [];
+			for (let hour = 8; hour <= 20; hour++) {
+				hours.push(`${hour}-${hour + 1}h`);
+			}
+			const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
+			
+			let tableHTML = `
+				<div class="schedule-container overflow-x-auto">
+					<table class="schedule-table w-full border-collapse border border-gray-300">
+						<thead>
+							<tr class="bg-white">
+								${days.map(day => `<th class="border border-gray-300 px-2 py-3 text-center font-semibold">${day}</th>`).join('')}
+							</tr>
+						</thead>
+						<tbody>
+			`;
+			
+			hours.forEach(hour => {
+				const hourNum = parseInt(hour.replace(/[h-]/g, ''));
+				tableHTML += `
+					<tr class="even:bg-gray-50">
+						<td class="border border-gray-300 px-2 py-2 font-semibold text-center">${hour}</td>
+				`;
+				
+				[1, 2, 3, 4, 5].forEach(day => {
+					const cellContent = currentSchedule[day]?.[hourNum];
+					
+					if (cellContent) {
+						const [subject, group] = cellContent.split(' ');
+						const subjectData = selectedSubjects[subject]?.[group];
+						const capacity = subjectData?.capacity;
+						const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
+						const bgColor = generateSubjectColor(subject);
+						const textColor = shouldUseBlackText(bgColor) ? 'text-black' : 'text-white';
+						
+						tableHTML += `
+							<td class="border border-gray-300 px-1 py-1 text-center align-middle">
+								<div class="p-1 text-xs" style="background-color: ${bgColor}; color: ${textColor};">
+									${cellContent}
+									${showCapacity && strCapacity ? `<div class="text-xs opacity-75">${strCapacity}</div>` : ''}
+								</div>
+							</td>
+						`;
+					} else {
+						tableHTML += `
+							<td class="border border-gray-300 px-1 py-1 text-center align-middle"></td>
+						`;
+					}
+				});
+				
+				tableHTML += `</tr>`;
+			});
+			
+			tableHTML += `
+						</tbody>
+					</table>
+				</div>
+			`;
+			
+			scheduleTable.innerHTML = tableHTML;
+		}
+
+		// Navigation functions
+		window.previousSchedule = () => {
+			if (currentScheduleIndex > 0) {
+				currentScheduleIndex--;
+				updateScheduleDisplay();
+				document.getElementById('schedule-index').value = currentScheduleIndex + 1;
+			}
+		};
+
+		window.nextSchedule = () => {
+			if (currentScheduleIndex < schedules.length - 1) {
+				currentScheduleIndex++;
+				updateScheduleDisplay();
+				document.getElementById('schedule-index').value = currentScheduleIndex + 1;
+			}
+		};
+
+		window.goToSchedule = (index) => {
+			const targetIndex = Math.max(1, Math.min(parseInt(index), schedules.length));
+			currentScheduleIndex = targetIndex - 1;
+			updateScheduleDisplay();
+			document.getElementById('schedule-index').value = targetIndex;
+		};
+
+		// Preferences and options
+		function setupPreferences() {
+			// Load saved preferences
+			const prefs = {
+				sameGroup: UserPreferences.load('sameGroup', true),
+				showCapacity: UserPreferences.load('showCapacity', true),
+				deactivateFullGroups: UserPreferences.load('deactivateFullGroups', true),
+				deadHours: UserPreferences.load('deadHours', 0),
+				freeDays: UserPreferences.load('freeDays', 0)
+			};
+			
+			// Apply preferences to UI
+			document.getElementById('same-group').checked = prefs.sameGroup;
+			document.getElementById('show-capacity').checked = prefs.showCapacity;
+			document.getElementById('deactivate-full-groups').checked = prefs.deactivateFullGroups;
+			document.getElementById('dead-hours').value = prefs.deadHours;
+			document.getElementById('free-days').value = prefs.freeDays;
+			
+			// Save preferences when changed
+			['same-group', 'show-capacity', 'deactivate-full-groups'].forEach(id => {
+				const element = document.getElementById(id);
+				if (element) {
+					element.addEventListener('change', (e) => {
+						const prefName = id.replace('-', '');
+						UserPreferences.save(prefName, e.target.checked);
+						if (id === 'same-group') {
+							generateSchedules();
+						} else if (id === 'show-capacity') {
+							updateScheduleDisplay();
+						}
+					});
+				}
+			});
+			
+			['dead-hours', 'free-days'].forEach(id => {
+				const element = document.getElementById(id);
+				if (element) {
+					element.addEventListener('change', (e) => {
+						const prefName = id.replace('-', '');
+						UserPreferences.save(prefName, parseInt(e.target.value));
+						generateSchedules();
+					});
+				}
+			});
+		}
+
+		function updateURLState() {
+			const options = {
+				sameGroup: document.getElementById('same-group').checked,
+				showCapacity: document.getElementById('show-capacity').checked
+			};
+			URLStateManager.saveToURL(selectedSubjects, options);
+		}
+
+		// Capacity update
+		async function setupCapacityUpdate() {
+			const updateBtn = document.getElementById('update-capacity');
+			if (updateBtn) {
+				updateBtn.addEventListener('click', async () => {
+					updateBtn.disabled = true;
+					updateBtn.textContent = 'Actualitzant...';
+					
+					try {
+						const capacity = await fibApi.getCapacity();
+						capacityData = capacity;
+						
+						// Update all subject cards with new capacity data
+						for (const subject of Object.keys(selectedSubjects)) {
+							const card = document.querySelector(`[data-subject="${subject}"]`);
+							if (card) {
+								const checkboxes = card.querySelectorAll('input[data-group]');
+								checkboxes.forEach(checkbox => {
+									const group = checkbox.dataset.group;
+									const groupCapacity = parseSubjectCapacity(capacity, subject, group);
+									const isFull = groupCapacity?.places_lliures === 0;
+									
+									checkbox.disabled = isFull;
+									if (isFull && checkbox.checked) {
+										checkbox.checked = false;
+										delete selectedSubjects[subject][group];
+									}
+								});
+							}
+						}
+						
+						updateScheduleDisplay();
+						updateURLState();
+					} catch (error) {
+						console.error('Error updating capacity:', error);
+					} finally {
+						updateBtn.disabled = false;
+						updateBtn.textContent = 'Actualitza places';
+					}
+				});
+			}
+		}
+
+		// Initialize everything
+		document.addEventListener('DOMContentLoaded', () => {
+			setupSearch();
+			setupPreferences();
+			setupCapacityUpdate();
+			initializeFromURL();
+		});
+	</script>
+</Layout>

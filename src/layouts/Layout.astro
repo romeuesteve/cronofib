@@ -1,0 +1,17 @@
+---
+import '../styles/global.css';
+const { title = "CronoFIB" } = Astro.props;
+---
+
+<!DOCTYPE html>
+<html lang="ca">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, />
+		<link rel="icon" type="image/png" href="/favicon-32x32.png" />
+		<title>{title}</title>
+	</head>
+	<body class="bg-gray-50 font-sans antialiased">
+		<slot />
+	</body>
+</html>

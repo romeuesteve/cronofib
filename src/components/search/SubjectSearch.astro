@@ -1,0 +1,40 @@
+---
+interface Props {
+	subjects: string[];
+	selectedSubjects?: Record<string, any>;
+}
+
+const { subjects, selectedSubjects = {} } = Astro.props;
+---
+
+<div class="subject-search-container relative">
+	<input 
+		type="text" 
+		placeholder="Busca assignatures..."
+		class="search-input w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+		id="subject-search"
+		autocomplete="off"
+	/>
+	
+	<ul 
+		class="subject-dropdown absolute top-full left-0 right-0 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto z-10 hidden"
+		id="subject-dropdown"
+	>
+		{subjects.map(subject => (
+			<li 
+				class={`subject-item px-4 py-2 hover:bg-gray-100 cursor-pointer transition-colors ${
+					selectedSubjects[subject] ? 'bg-blue-50 text-blue-700 font-medium' : ''
+				}`}
+				data-subject={subject}
+			>
+				{subject}
+			</li>
+		))}
+	</ul>
+</div>
+
+<style>
+	.subject-dropdown.show {
+		display: block;
+	}
+</style>
