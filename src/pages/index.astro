@@ -427,7 +427,7 @@ const userPrefs = {
 			`;
 
 			hours.forEach(hour => {
-				const hourNum = parseInt(hour.replace(/[h-]/g, ''));
+				const hourNum = parseInt(hour.split('-')[0]);
 				tableHTML += `
 					<tr class="even:bg-gray-50">
 						<td class="border border-gray-300 px-2 py-2 font-semibold text-center">${hour}</td>

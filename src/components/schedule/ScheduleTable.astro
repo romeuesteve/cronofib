@@ -35,7 +35,7 @@ const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
 						{hour}
 					</td>
 					{[1, 2, 3, 4, 5].map(day => {
-						const cellContent = schedule[day]?.[hour.replace(/[h-]/g, '')];
+						const cellContent = schedule[day]?.[parseInt(hour.split('-')[0])];
 
 						if (cellContent) {
 							const [subject, group] = cellContent.split(' ');
