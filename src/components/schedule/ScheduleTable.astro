@@ -7,10 +7,10 @@ interface Props {
 	selectedSubjects?: Record<string, any>;
 }
 
-const { 
-	schedule = {}, 
-	showCapacity = true, 
-	selectedSubjects = {} 
+const {
+	schedule = {},
+	showCapacity = true,
+	selectedSubjects = {}
 } = Astro.props;
 
 const hours = generateEmptySchedule();
@@ -36,13 +36,13 @@ const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
 					</td>
 					{[1, 2, 3, 4, 5].map(day => {
 						const cellContent = schedule[day]?.[hour.replace(/[h-]/g, '')];
-						
+
 						if (cellContent) {
 							const [subject, group] = cellContent.split(' ');
 							const subjectData = selectedSubjects[subject]?.[group];
 							const capacity = subjectData?.capacity;
 							const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
-							
+
 							return (
 								<td class="border border-gray-300 px-1 py-1 text-center align-middle">
 									<div class="p-1 text-xs">
@@ -54,10 +54,10 @@ const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
 								</td>
 							);
 						}
-						
+
 						return (
 							<td class="border border-gray-300 px-1 py-1 text-center align-middle">
-								
+
 							</td>
 						);
 					})}
@@ -72,7 +72,7 @@ const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
 		font-size: 0.8em;
 		max-width: 600px;
 	}
-	
+
 	@media (max-width: 768px) {
 		.schedule-table {
 			font-size: 0.6em;
