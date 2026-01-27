@@ -419,28 +419,26 @@ const userPrefs = {
 
 		function updateScheduleDisplay() {
 			const scheduleTable = document.querySelector('#schedule-container');
-			const navigation = document.querySelector('.schedule-navigation');
 			const currentSchedule = schedules[currentScheduleIndex] || {};
 			const showCapacity = document.getElementById('show-capacity').checked;
 
-			// Update navigation
-			navigation.innerHTML = `
-				<div class="schedule-navigation flex items-center justify-center gap-4 mb-4">
-					<button class="bg-gray-200 text-gray-900 px-3 py-2 rounded-md hover:bg-gray-300 transition-colors text-sm disabled:opacity-50" ${currentScheduleIndex === 0 ? 'disabled' : ''} onclick="previousSchedule()">
-						← Previ
-					</button>
-					<span class="schedule-counter text-sm font-medium">
-						${schedules.length > 0 ? `Horari ${currentScheduleIndex + 1} de ${schedules.length}` : "No s'han trobat horaris possibles"}
-					</span>
-					<button class="bg-gray-200 text-gray-900 px-3 py-2 rounded-md hover:bg-gray-300 transition-colors text-sm disabled:opacity-50" ${currentScheduleIndex >= schedules.length - 1 ? 'disabled' : ''} onclick="nextSchedule()">
-						Següent →
-					</button>
-				</div>
-				<div class="schedule-jump flex items-center justify-center gap-2 mb-4">
-					<label for="schedule-index" class="text-sm">Vés a l'horari:</label>
-					<input type="number" id="schedule-index" min="1" max="${schedules.length}" value="${currentScheduleIndex + 1}" class="w-16 px-2 py-1 text-sm border border-gray-300 rounded" onchange="goToSchedule(this.value)">
-				</div>
-			`;
+			// Update navigation elements
+			const prevBtn = document.getElementById('prev-schedule');
+			const nextBtn = document.getElementById('next-schedule');
+			const counter = document.querySelector('.schedule-counter');
+			const scheduleIndexInput = document.getElementById('schedule-index');
+
+			if (prevBtn) prevBtn.disabled = currentScheduleIndex === 0;
+			if (nextBtn) nextBtn.disabled = currentScheduleIndex >= schedules.length - 1;
+			if (counter) {
+				counter.textContent = schedules.length > 0
+					? `Horari ${currentScheduleIndex + 1} de ${schedules.length}`
+					: "No s'han trobat horaris possibles";
+			}
+			if (scheduleIndexInput) {
+				scheduleIndexInput.max = schedules.length;
+				scheduleIndexInput.value = currentScheduleIndex + 1;
+			}
 
 			// Update schedule table
 			const hours = [];
@@ -632,6 +630,12 @@ const userPrefs = {
 			setupPreferences();
 			setupCapacityUpdate();
 			initializeFromURL();
+
+			// Setup navigation button event listeners
+			const prevBtn = document.getElementById('prev-schedule');
+			const nextBtn = document.getElementById('next-schedule');
+			if (prevBtn) prevBtn.addEventListener('click', () => window.previousSchedule());
+			if (nextBtn) nextBtn.addEventListener('click', () => window.nextSchedule());
 		});
 	</script>
 </Layout>

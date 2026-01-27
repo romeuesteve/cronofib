@@ -45,5 +45,6 @@ const { currentSchedule, totalSchedules } = Astro.props;
 		max={totalSchedules}
 		value={currentSchedule + 1}
 		class="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
+		onchange="goToSchedule(this.value)"
 	/>
 </div>
