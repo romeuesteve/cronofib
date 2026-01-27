@@ -25,7 +25,10 @@ export class ScheduleGenerator {
 					groups: subjectGroups.map(group => ({
 						group,
 						data: selectedSubjects[subject][group]
-					}))
+					})),
+					bitmasks: subjectGroups.map(group => 
+						this._scheduleToBitmask(selectedSubjects[subject][group].schedule)
+					)
 				});
 			} else if (hasNonZeroGroup) {
 				pureNonZeroSubjects.push({
@@ -33,7 +36,10 @@ export class ScheduleGenerator {
 					groups: subjectGroups.map(group => ({
 						group,
 						data: selectedSubjects[subject][group]
-					}))
+					})),
+					bitmasks: subjectGroups.map(group => 
+						this._scheduleToBitmask(selectedSubjects[subject][group].schedule)
+					)
 				});
 			}
 		}
@@ -57,7 +63,8 @@ export class ScheduleGenerator {
 			pureNonZeroSubjects,
 			mixedSubjectGroups,
 			schedules,
-			{}
+			{},
+			0n
 		);
 		
 		return schedules;
@@ -68,26 +75,23 @@ export class ScheduleGenerator {
 
 		for (const zeroGroup of zeroGroups) {
 			const zeroGroupDigit = zeroGroup.charAt(0);
+			const zeroGroupData = selectedSubjects[subject][zeroGroup];
+			const zeroMask = this._scheduleToBitmask(zeroGroupData.schedule);
 
 			for (const nonZeroGroup of nonZeroGroups) {
 				if (sameGroup && nonZeroGroup.charAt(0) !== zeroGroupDigit) {
 					continue;
 				}
 
-				const zeroGroupData = selectedSubjects[subject][zeroGroup];
 				const nonZeroGroupData = selectedSubjects[subject][nonZeroGroup];
+				const nonZeroMask = this._scheduleToBitmask(nonZeroGroupData.schedule);
 
-				let hasOverlap = false;
-				if (zeroGroupData.schedule && nonZeroGroupData.schedule) {
-					hasOverlap = this._checkOverlap(zeroGroupData.schedule, nonZeroGroupData.schedule);
-				}
-
-				if (!hasOverlap) {
+				if (!this._checkBitmaskOverlap(zeroMask, nonZeroMask)) {
 					combinations.push({
 						subject,
 						groups: [
-							{ group: zeroGroup, data: zeroGroupData },
-							{ group: nonZeroGroup, data: nonZeroGroupData }
+							{ group: zeroGroup, data: zeroGroupData, mask: zeroMask },
+							{ group: nonZeroGroup, data: nonZeroGroupData, mask: nonZeroMask }
 						]
 					});
 				}
@@ -97,73 +101,107 @@ export class ScheduleGenerator {
 		return combinations;
 	}
 
-	_checkOverlap(schedule1, schedule2) {
-		for (const day in schedule1) {
-			if (schedule2[day]) {
-				for (const hour of schedule1[day]) {
-					if (schedule2[day].includes(hour)) {
-						return true;
-					}
-				}
+	_scheduleToBitmask(schedule) {
+		if (!schedule) return 0n;
+		
+		let mask = 0n;
+		for (const day in schedule) {
+			const dayNum = parseInt(day) - 1;
+			const dayOffset = dayNum * 13;
+			
+			for (const hour of schedule[day]) {
+				const hourOffset = hour - 8;
+				const bitPosition = dayOffset + hourOffset;
+				mask |= (1n << BigInt(bitPosition));
 			}
 		}
-		return false;
+		return mask;
 	}
 
-	_generateSchedulesRecursive(pureZeroSubjects, pureNonZeroSubjects, mixedSubjectGroups, schedules, currentSchedule) {
+	_checkBitmaskOverlap(mask1, mask2) {
+		return (mask1 & mask2) !== 0n;
+	}
+
+	_checkOverlap(schedule1, schedule2) {
+		return this._checkBitmaskOverlap(
+			this._scheduleToBitmask(schedule1),
+			this._scheduleToBitmask(schedule2)
+		);
+	}
+
+	_cloneSchedule(schedule) {
+		const cloned = {};
+		for (const day in schedule) {
+			cloned[day] = { ...schedule[day] };
+		}
+		return cloned;
+	}
+
+	_generateSchedulesRecursive(pureZeroSubjects, pureNonZeroSubjects, mixedSubjectGroups, schedules, currentSchedule, currentMask) {
 		const allDone = pureZeroSubjects.length === 0 && pureNonZeroSubjects.length === 0 && mixedSubjectGroups.length === 0;
 		
 		if (allDone) {
-			schedules.push(JSON.parse(JSON.stringify(currentSchedule)));
+			schedules.push(this._cloneSchedule(currentSchedule));
 			return;
 		}
 
 		if (pureZeroSubjects.length > 0) {
 			const [currentSubject, ...remainingPureZero] = pureZeroSubjects;
 			
-			for (const groupData of currentSubject.groups) {
-				const newSchedule = JSON.parse(JSON.stringify(currentSchedule));
-				let overlap = false;
+			for (let i = 0; i < currentSubject.groups.length; i++) {
+				const groupData = currentSubject.groups[i];
+				const groupMask = currentSubject.bitmasks[i];
 
-				if (groupData.data.schedule) {
-					overlap = this._addGroupToSchedule(newSchedule, currentSubject.subject, groupData.group, groupData.data.schedule);
-				}
+				if (!this._checkBitmaskOverlap(currentMask, groupMask)) {
+					const newSchedule = this._cloneSchedule(currentSchedule);
+					const newMask = currentMask | groupMask;
+					
+					if (groupData.data.schedule) {
+						this._addGroupToSchedule(newSchedule, currentSubject.subject, groupData.group, groupData.data.schedule);
+					}
 
-				if (!overlap) {
-					this._generateSchedulesRecursive(remainingPureZero, pureNonZeroSubjects, mixedSubjectGroups, schedules, newSchedule);
+					this._generateSchedulesRecursive(remainingPureZero, pureNonZeroSubjects, mixedSubjectGroups, schedules, newSchedule, newMask);
 				}
 			}
 		} else if (mixedSubjectGroups.length > 0) {
 			const [currentSubjectCombos, ...remainingMixed] = mixedSubjectGroups;
 
 			for (const combo of currentSubjectCombos) {
-				const newSchedule = JSON.parse(JSON.stringify(currentSchedule));
-				let overlap = false;
+				const comboMask = combo.groups[0].mask | combo.groups[1].mask;
 
-				for (const groupData of combo.groups) {
-					if (groupData.data.schedule) {
-						overlap = this._addGroupToSchedule(newSchedule, combo.subject, groupData.group, groupData.data.schedule);
-						if (overlap) break;
+				if (!this._checkBitmaskOverlap(currentMask, comboMask)) {
+					const newSchedule = this._cloneSchedule(currentSchedule);
+					const newMask = currentMask | comboMask;
+					let overlap = false;
+
+					for (const groupData of combo.groups) {
+						if (groupData.data.schedule) {
+							overlap = this._addGroupToSchedule(newSchedule, combo.subject, groupData.group, groupData.data.schedule);
+							if (overlap) break;
+						}
 					}
-				}
 
-				if (!overlap) {
-					this._generateSchedulesRecursive(pureZeroSubjects, pureNonZeroSubjects, remainingMixed, schedules, newSchedule);
+					if (!overlap) {
+						this._generateSchedulesRecursive(pureZeroSubjects, pureNonZeroSubjects, remainingMixed, schedules, newSchedule, newMask);
+					}
 				}
 			}
 		} else {
 			const [currentSubject, ...remainingPureNonZero] = pureNonZeroSubjects;
 
-			for (const groupData of currentSubject.groups) {
-				const newSchedule = JSON.parse(JSON.stringify(currentSchedule));
-				let overlap = false;
+			for (let i = 0; i < currentSubject.groups.length; i++) {
+				const groupData = currentSubject.groups[i];
+				const groupMask = currentSubject.bitmasks[i];
 
-				if (groupData.data.schedule) {
-					overlap = this._addGroupToSchedule(newSchedule, currentSubject.subject, groupData.group, groupData.data.schedule);
-				}
+				if (!this._checkBitmaskOverlap(currentMask, groupMask)) {
+					const newSchedule = this._cloneSchedule(currentSchedule);
+					const newMask = currentMask | groupMask;
+					
+					if (groupData.data.schedule) {
+						this._addGroupToSchedule(newSchedule, currentSubject.subject, groupData.group, groupData.data.schedule);
+					}
 
-				if (!overlap) {
-					this._generateSchedulesRecursive(pureZeroSubjects, remainingPureNonZero, mixedSubjectGroups, schedules, newSchedule);
+					this._generateSchedulesRecursive(pureZeroSubjects, remainingPureNonZero, mixedSubjectGroups, schedules, newSchedule, newMask);
 				}
 			}
 		}
