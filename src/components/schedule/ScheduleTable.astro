@@ -1,5 +1,5 @@
 ---
-import { generateEmptySchedule } from '../../lib/utils.js';
+import { generateEmptySchedule, generateSubjectColor, shouldUseBlackText } from '../../lib/utils.js';
 
 interface Props {
 	schedule?: Record<string, Record<string, string>>;
@@ -38,14 +38,17 @@ const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
 						const cellContent = schedule[day]?.[parseInt(hour.split('-')[0])];
 
 						if (cellContent) {
-							const [subject, group] = cellContent.split(' ');
-							const subjectData = selectedSubjects[subject]?.[group];
-							const capacity = subjectData?.capacity;
-							const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
+					const [subject, group] = cellContent.split(' ');
+					const subjectData = selectedSubjects[subject]?.[group];
+					const capacity = subjectData?.capacity;
+					const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
+					const bgColor = generateSubjectColor(subject);
+					const textColor = shouldUseBlackText(bgColor) ? 'black' : 'white';
+					const cellStyle = `background-color: ${bgColor}; color: ${textColor};`;
 
 							return (
 								<td class="border border-gray-300 px-1 py-1 text-center align-middle">
-									<div class="p-1 text-xs">
+									<div class="p-1 text-xs" style={cellStyle}>
 										{cellContent}
 										{showCapacity && strCapacity && (
 											<div class="text-xs opacity-75">{strCapacity}</div>

@@ -437,12 +437,12 @@ const userPrefs = {
 					const cellContent = currentSchedule[day]?.[hourNum];
 
 					if (cellContent) {
-						const [subject, group] = cellContent.split(' ');
-						const subjectData = selectedSubjects[subject]?.[group];
-						const capacity = subjectData?.capacity;
-						const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
-						const bgColor = generateSubjectColor(subject);
-						const textColor = shouldUseBlackText(bgColor) ? 'text-black' : 'text-white';
+					const [subject, group] = cellContent.split(' ');
+					const subjectData = selectedSubjects[subject]?.[group];
+					const capacity = subjectData?.capacity;
+					const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
+					const bgColor = generateSubjectColor(subject);
+					const textColor = shouldUseBlackText(bgColor) ? 'black' : 'white';
 
 						tableHTML += `
 							<td class="border border-gray-300 px-1 py-1 text-center align-middle">
