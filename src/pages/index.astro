@@ -311,7 +311,10 @@ const userPrefs = {
 			card.innerHTML = `
 				<div style="padding: 10px;">
 					<div class="subject-header flex justify-between items-center mb-3">
-						<h3 class="subject-title text-lg font-bold ${textColorClass}">${subject}</h3>
+						<div class="flex items-center gap-2">
+							<input type="checkbox" class="master-checkbox" id="master-${subject}" aria-label="Select all groups for ${subject}">
+							<h3 class="subject-title text-lg font-bold ${textColorClass}">${subject}</h3>
+						</div>
 						<button class="delete-btn bg-transparent border-none ${textColorClass} hover:text-red-600 cursor-pointer text-xl leading-none transition-colors" aria-label="Delete assignment" style="position: absolute; top: 5px; right: 10px;">×</button>
 					</div>
 					<div class="checkbox-container groups-container" style="opacity: 0; transition: opacity 0.3s ease;">
@@ -343,7 +346,27 @@ const userPrefs = {
 			const deleteBtn = card.querySelector('.delete-btn');
 			deleteBtn.addEventListener('click', () => removeSubject(subject, card));
 
-			const checkboxes = card.querySelectorAll('input[type="checkbox"]');
+			const masterCheckbox = card.querySelector('.master-checkbox');
+			const checkboxes = card.querySelectorAll('input[data-group]');
+
+			masterCheckbox.addEventListener('change', (e) => {
+				const isChecked = e.target.checked;
+				checkboxes.forEach(checkbox => {
+					if (!checkbox.disabled) {
+						checkbox.checked = isChecked;
+						const group = checkbox.dataset.group;
+						if (isChecked) {
+							selectedSubjects[subject][group] = subjectGroups[group];
+						} else {
+							delete selectedSubjects[subject][group];
+						}
+					}
+				});
+				updateMasterCheckboxState();
+				updateURLState();
+				generateSchedules();
+			});
+
 			checkboxes.forEach(checkbox => {
 				checkbox.addEventListener('change', (e) => {
 					const group = e.target.dataset.group;
@@ -352,10 +375,37 @@ const userPrefs = {
 					} else {
 						delete selectedSubjects[subject][group];
 					}
+					updateMasterCheckboxState();
 					updateURLState();
 					generateSchedules();
 				});
 			});
+
+			function updateMasterCheckboxState() {
+				const checkedCount = card.querySelectorAll('input[data-group]:checked').length;
+				const totalEnabled = card.querySelectorAll('input[data-group]:not(:disabled)').length;
+
+				if (totalEnabled === 0) {
+					masterCheckbox.checked = false;
+					masterCheckbox.indeterminate = false;
+					masterCheckbox.disabled = true;
+				} else {
+					masterCheckbox.disabled = false;
+
+					if (checkedCount === 0) {
+						masterCheckbox.checked = false;
+						masterCheckbox.indeterminate = false;
+					} else if (checkedCount === totalEnabled) {
+						masterCheckbox.checked = true;
+						masterCheckbox.indeterminate = false;
+					} else {
+						masterCheckbox.checked = false;
+						masterCheckbox.indeterminate = true;
+					}
+				}
+			}
+
+			updateMasterCheckboxState();
 
 			container.appendChild(card);
 

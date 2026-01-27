@@ -63,6 +63,23 @@
   font-size: 0.8em;
 }
 
+/* Master checkbox styling */
+.master-checkbox {
+  transform: scale(1.15);
+  margin-right: 0.5rem !important;
+  cursor: pointer;
+}
+
+.master-checkbox:indeterminate {
+  accent-color: #6b7280;
+  opacity: 0.8;
+}
+
+.master-checkbox:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 @media (max-width: 768px) {
   .schedule-table {
     font-size: 0.6em;
