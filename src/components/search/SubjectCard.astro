@@ -1,82 +1,76 @@
 ---
 import { generateSubjectColor, shouldUseBlackText } from '../../lib/utils.js';
+import { islandState } from '../../lib/island-state.js';
 
 interface Props {
 	subject: string;
 	groups: string[][];
-	selectedSubjects?: Record<string, any>;
-	capacityData?: any;
-	onGroupChange?: (subject: string, group: string, selected: boolean) => void;
+	subjectData: any;
+	capacityData: any;
 }
 
-const { subject, groups, selectedSubjects = {}, capacityData = {} } = Astro.props;
+const { subject, groups, subjectData, capacityData } = Astro.props;
 
 const subjectColor = generateSubjectColor(subject);
 const textColorClass = shouldUseBlackText(subjectColor) ? 'text-black' : 'text-white';
 const bgColorStyle = `background-color: ${subjectColor}`;
 ---
 
-<div class="subject-card rounded-lg shadow-md p-4 mb-4" data-subject={subject}>
-	<div class="subject-header flex justify-between items-center mb-3">
-		<h3 class="subject-title text-lg font-bold">{subject}</h3>
-		<button 
-			class="delete-btn bg-transparent border-none text-gray-500 hover:text-red-600 cursor-pointer text-xl leading-none transition-colors"
-			aria-label="Delete assignment"
-		>
-			×
-		</button>
-	</div>
-	
-	<div class="groups-container">
-		{groups.map(groupArray => (
-			<div class="group-section mb-2">
-				{groupArray.map(group => {
-					const isSelected = selectedSubjects[subject]?.[group];
-					const capacity = capacityData[subject]?.[group];
-					const isFull = capacity?.places_lliures === 0;
-					
-					return (
-						<label class="group-checkbox inline-flex items-center mr-3 mb-1">
-							<input 
-								type="checkbox" 
-								checked={isSelected}
-								disabled={isFull}
-								class="mr-2"
-								data-group={group}
-							/>
-							<span class={`text-sm ${textColorClass} px-2 py-1 rounded`} style={bgColorStyle}>
-								{group}
-								{capacity && (
-									<span class="opacity-75 text-xs ml-1">
-										({capacity.places_lliures}/{capacity.places_totals})
-									</span>
-								)}
-							</span>
-						</label>
-					);
-				})}
+<div class="subject-card" data-subject={subject} style={bgColorStyle}>
+	<div style="padding: 10px;">
+		<div class="subject-header flex justify-between items-center mb-3">
+			<div class="flex items-center gap-2">
+				<input type="checkbox" class="master-checkbox" id={`master-${subject}`} aria-label={`Select all groups for ${subject}`}>
+				<h3 class="subject-title text-lg font-bold {textColorClass}">{subject}</h3>
 			</div>
-		))}
+			<button class="delete-btn bg-transparent border-none {textColorClass} hover:text-red-600 cursor-pointer text-xl leading-none transition-colors" aria-label="Delete assignment" style="position: absolute; top: 5px; right: 10px;">×</button>
+		</div>
+		<div class="checkbox-container groups-container" style="opacity: 0; transition: opacity 0.3s ease;">
+			{groups.map(groupArray => (
+				<div class="group-section mb-2">
+					{groupArray.map(group => {
+						const capacity = capacityData[subject]?.[group];
+						const isFull = capacity?.places_lliures === 0;
+						const isChecked = islandState.isGroupSelected(subject, group) ? 'checked' : '';
+						const capacityText = capacity
+							? `(${capacity.places_lliures}/${capacity.places_totals})`
+							: '';
+
+						return (
+							<label class="group-checkbox inline-flex items-center mr-3 mb-1">
+								<input type="checkbox" class="mr-2" data-group={group} disabled={isFull} checked={isChecked}>
+								<span class={`${textColorClass} px-2 py-1 rounded text-sm bg-black bg-opacity-10`}>
+									{group} {capacityText}
+								</span>
+							</label>
+						);
+					})}
+				</div>
+			))}
+		</div>
 	</div>
 </div>
 
 <style>
 	.subject-card {
-		transition: all 0.3s ease;
+		transition: opacity 0.5s ease, transform 0.5s ease, max-height 0.5s ease;
 		opacity: 0;
-		transform: translateY(-10px);
+		transform: translateY(-20px);
 		max-height: 0;
 		overflow: hidden;
+		border-radius: 10px;
+		box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+		margin-bottom: 10px;
+		padding: 0;
+		position: relative;
 	}
-	
-	.subject-card.show {
-		opacity: 1;
-		transform: translateY(0);
-		max-height: none;
-	}
-	
+
 	.group-checkbox input:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	.group-checkbox input:not(:checked) + span {
+		opacity: 0.8;
 	}
 </style>

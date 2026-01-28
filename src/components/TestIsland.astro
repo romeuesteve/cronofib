@@ -1,0 +1,21 @@
+---
+const name = "Test Island";
+---
+
+<div data-test-island>
+    <p>Hello {name}!</p>
+    <button id="test-btn">Click me</button>
+    <p>Times clicked: <span id="count">0</span></p>
+</div>
+
+<script client:load>
+    const btn = document.getElementById('test-btn');
+    const countEl = document.getElementById('count');
+    let count = 0;
+
+    btn.addEventListener('click', () => {
+        count++;
+        countEl.textContent = count;
+        console.log('Button clicked', count, 'times');
+    });
+</script>

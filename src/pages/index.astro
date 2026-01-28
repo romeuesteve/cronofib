@@ -2,7 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import { fibApi } from '../lib/fib-api.js';
 import { scheduleGenerator } from '../lib/schedule-generator.js';
-import SubjectSearch from '../components/search/SubjectSearch.astro';
+import SubjectSearch from '../components/search/SubjectSearch.jsx';
 import ScheduleTable from '../components/schedule/ScheduleTable.astro';
 import ScheduleNavigation from '../components/schedule/ScheduleNavigation.astro';
 import { URLStateManager, UserPreferences } from '../lib/utils.js';
@@ -41,7 +41,7 @@ const userPrefs = {
 				<div class="space-y-6">
 					<section>
 						<h2 class="text-xl font-semibold mb-4">Selecció d'Assignatures</h2>
-						<SubjectSearch subjects={subjects} />
+						<SubjectSearch client:load subjects={subjects} />
 						<div id="selected-subjects-container" class="mt-6">
 							<!-- Subject cards will be added here dynamically -->
 						</div>
@@ -170,7 +170,6 @@ const userPrefs = {
 
 		document.addEventListener('DOMContentLoaded', () => {
 			setupEventListeners();
-			setupSearch();
 			setupPreferences();
 			setupCapacityUpdate();
 			initializeFromURL();
@@ -340,59 +339,7 @@ const userPrefs = {
 			generateSchedules();
 		}
 
-		// Subject search functionality
-		function setupSearch() {
-			const searchInput = document.getElementById('subject-search');
-			const dropdown = document.getElementById('subject-dropdown');
 
-			searchInput.addEventListener('input', (e) => {
-				const input = e.target.value.toUpperCase();
-				const items = dropdown.querySelectorAll('.subject-item');
-
-				items.forEach(item => {
-					const subject = item.dataset.subject;
-					const matches = subject.includes(input);
-					item.style.display = matches ? 'block' : 'none';
-				});
-
-				dropdown.classList.toggle('show', input.length > 0);
-			});
-
-			searchInput.addEventListener('keydown', (e) => {
-				if (e.key === 'Enter') {
-					const visibleItems = Array.from(dropdown.querySelectorAll('.subject-item'))
-						.filter(item => item.style.display !== 'none');
-
-					if (visibleItems.length > 0) {
-						const subject = visibleItems[0].dataset.subject;
-						addSubject(subject);
-						searchInput.value = '';
-						dropdown.classList.remove('show');
-					}
-				}
-			});
-
-			dropdown.addEventListener('click', (e) => {
-				const item = e.target.closest('.subject-item');
-				if (item) {
-					const subject = item.dataset.subject;
-					addSubject(subject);
-					searchInput.value = '';
-					dropdown.classList.remove('show');
-				}
-			});
-
-			// Close dropdown when clicking outside
-			document.addEventListener('click', (e) => {
-				if (!e.target.closest('.subject-search-container')) {
-					dropdown.classList.remove('show');
-				}
-			});
-		}
-
-		async function addSubject(subject) {
-			eventBus.emit('subject:add', { subject });
-		}
 
 		function createSubjectCard(subject, subjectData, capacity) {
 			const container = document.getElementById('selected-subjects-container');
