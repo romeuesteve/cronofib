@@ -1,10 +1,14 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { fibApi } from '../lib/fib-api.js';
+import { scheduleGenerator } from '../lib/schedule-generator.js';
 import SubjectSearch from '../components/search/SubjectSearch.astro';
 import ScheduleTable from '../components/schedule/ScheduleTable.astro';
 import ScheduleNavigation from '../components/schedule/ScheduleNavigation.astro';
 import { URLStateManager, UserPreferences } from '../lib/utils.js';
+import { islandState } from '../lib/island-state.js';
+import { eventBus } from '../lib/event-bus.js';
+import { generateSubjectColor, shouldUseBlackText, parseSubjectGroups, parseSubjectHours, parseSubjectCapacity } from '../lib/utils.js';
 
 // Get subjects from API
 const subjects = await fibApi.getSubjects();
@@ -161,6 +165,136 @@ const userPrefs = {
 			UserPreferences
 		} from '../lib/utils.js';
 
+		import { eventBus } from '../lib/event-bus.js';
+		import { islandState } from '../lib/island-state.js';
+
+		document.addEventListener('DOMContentLoaded', () => {
+			setupEventListeners();
+			setupSearch();
+			setupPreferences();
+			setupCapacityUpdate();
+			initializeFromURL();
+
+			const prevBtn = document.getElementById('prev-schedule');
+			const nextBtn = document.getElementById('next-schedule');
+			if (prevBtn) prevBtn.addEventListener('click', () => window.previousSchedule());
+			if (nextBtn) nextBtn.addEventListener('click', () => window.nextSchedule());
+		});
+
+		function setupEventListeners() {
+			eventBus.on('subject:add', async ({ subject }) => {
+				await handleAddSubject(subject);
+			});
+
+			eventBus.on('subject:remove', ({ subject }) => {
+				handleRemoveSubject(subject);
+			});
+
+			eventBus.on('group:toggle', ({ subject, group, selected }) => {
+				islandState.setGroupSelection(subject, group, selected);
+				generateSchedules();
+			});
+
+			eventBus.on('schedule:prev', () => {
+				if (islandState.getCurrentScheduleIndex() > 0) {
+					islandState.setCurrentScheduleIndex(islandState.getCurrentScheduleIndex() - 1);
+					emitScheduleUpdate();
+				}
+			});
+
+			eventBus.on('schedule:next', () => {
+				if (islandState.getCurrentScheduleIndex() < islandState.getTotalSchedules() - 1) {
+					islandState.setCurrentScheduleIndex(islandState.getCurrentScheduleIndex() + 1);
+					emitScheduleUpdate();
+				}
+			});
+
+			eventBus.on('schedule:goto', ({ index }) => {
+				const targetIndex = Math.max(1, Math.min(parseInt(index), islandState.getTotalSchedules()));
+				islandState.setCurrentScheduleIndex(targetIndex - 1);
+				emitScheduleUpdate();
+			});
+
+			eventBus.on('preference:change', ({ key, value }) => {
+				islandState.setPreference(key, value);
+				if (key === 'sameGroup' || key === 'deadHours' || key === 'freeDays') {
+					generateSchedules();
+				} else if (key === 'showCapacity') {
+					emitScheduleUpdate();
+				}
+			});
+
+			eventBus.on('capacity:update', async () => {
+				await updateCapacity();
+			});
+		}
+
+		function emitScheduleUpdate() {
+			eventBus.emit('schedule:update', {
+				schedule: islandState.getSchedule(),
+				index: islandState.getCurrentScheduleIndex(),
+				total: islandState.getTotalSchedules()
+			});
+		}
+
+		async function handleAddSubject(subject) {
+			const existing = islandState.getSelectedSubjects()[subject];
+			if (existing) return;
+
+			try {
+				const [subjectData, capacity] = await Promise.all([
+					fibApi.getSubjectData(subject),
+					fibApi.getCapacity()
+				]);
+
+				if (subjectData && capacity) {
+					islandState.cacheSubjectData(subject, subjectData);
+					islandState.setCapacityData(capacity);
+					createSubjectCard(subject, subjectData, capacity);
+					generateSchedules();
+				}
+			} catch (error) {
+				console.error('Error adding subject:', error);
+			}
+		}
+
+		function handleRemoveSubject(subject) {
+			const card = document.querySelector(`[data-subject="${subject}"]`);
+			if (card) {
+				removeSubject(subject, card);
+			}
+		}
+
+		async function updateCapacity() {
+			try {
+				const capacity = await fibApi.getCapacity();
+				islandState.setCapacityData(capacity);
+
+				for (const subject of Object.keys(islandState.getSelectedSubjects())) {
+					const card = document.querySelector(`[data-subject="${subject}"]`);
+					if (card) {
+						const checkboxes = card.querySelectorAll('input[data-group]');
+						checkboxes.forEach(checkbox => {
+							const group = checkbox.dataset.group;
+							const groupCapacity = parseSubjectCapacity(capacity, subject, group);
+							const isFull = groupCapacity?.places_lliures === 0;
+
+							checkbox.disabled = isFull;
+							if (isFull && checkbox.checked) {
+								checkbox.checked = false;
+								islandState.setGroupSelection(subject, group, false);
+							}
+						});
+					}
+				}
+
+				emitScheduleUpdate();
+				islandState.updateURLState();
+			} catch (error) {
+				console.error('Error updating capacity:', error);
+			}
+		}
+
 		// Global state
 		let selectedSubjects = {};
 		let capacityData = {};
@@ -257,23 +391,7 @@ const userPrefs = {
 		}
 
 		async function addSubject(subject) {
-			if (selectedSubjects[subject]) return;
-
-			try {
-				const [subjectData, capacity] = await Promise.all([
-					fibApi.getSubjectData(subject),
-					fibApi.getCapacity()
-				]);
-
-				if (subjectData && capacity) {
-					selectedSubjects[subject] = {};
-					createSubjectCard(subject, subjectData, capacity);
-					updateURLState();
-					generateSchedules();
-				}
-			} catch (error) {
-				console.error('Error adding subject:', error);
-			}
+			eventBus.emit('subject:add', { subject });
 		}
 
 		function createSubjectCard(subject, subjectData, capacity) {
@@ -305,6 +423,7 @@ const userPrefs = {
 						schedule: parseSubjectHours(subjectData, group),
 						capacity: groupCapacity
 					};
+					islandState.cacheSubjectData(subject, subjectData);
 				});
 			});
 
@@ -325,7 +444,7 @@ const userPrefs = {
 									const capacityText = subjectGroups[group]?.capacity
 										? `(${subjectGroups[group].capacity.places_lliures}/${subjectGroups[group].capacity.places_totals})`
 										: '';
-									const isChecked = selectedSubjects[subject]?.[group] ? 'checked' : '';
+									const isChecked = islandState.isGroupSelected(subject, group) ? 'checked' : '';
 
 									return `
 										<label class="group-checkbox inline-flex items-center mr-3 mb-1">
@@ -342,9 +461,8 @@ const userPrefs = {
 				</div>
 			`;
 
-			// Add event listeners
 			const deleteBtn = card.querySelector('.delete-btn');
-			deleteBtn.addEventListener('click', () => removeSubject(subject, card));
+			deleteBtn.addEventListener('click', () => eventBus.emit('subject:remove', { subject }));
 
 			const masterCheckbox = card.querySelector('.master-checkbox');
 			const checkboxes = card.querySelectorAll('input[data-group]');
@@ -355,29 +473,18 @@ const userPrefs = {
 					if (!checkbox.disabled) {
 						checkbox.checked = isChecked;
 						const group = checkbox.dataset.group;
-						if (isChecked) {
-							selectedSubjects[subject][group] = subjectGroups[group];
-						} else {
-							delete selectedSubjects[subject][group];
-						}
+						eventBus.emit('group:toggle', { subject, group, selected: isChecked });
 					}
 				});
 				updateMasterCheckboxState();
-				updateURLState();
-				generateSchedules();
 			});
 
 			checkboxes.forEach(checkbox => {
 				checkbox.addEventListener('change', (e) => {
 					const group = e.target.dataset.group;
-					if (e.target.checked) {
-						selectedSubjects[subject][group] = subjectGroups[group];
-					} else {
-						delete selectedSubjects[subject][group];
-					}
+					const selected = e.target.checked;
+					eventBus.emit('group:toggle', { subject, group, selected });
 					updateMasterCheckboxState();
-					updateURLState();
-					generateSchedules();
 				});
 			});
 
@@ -409,7 +516,6 @@ const userPrefs = {
 
 			container.appendChild(card);
 
-			// Animate in
 			setTimeout(function() {
 				card.style.opacity = '1';
 				card.style.transform = 'translateY(0)';
@@ -423,16 +529,12 @@ const userPrefs = {
 		}
 
 		function removeSubject(subject, cardElement) {
-			delete selectedSubjects[subject];
+			islandState.removeSubject(subject);
 
-			// Get current height including padding
 			const currentHeight = cardElement.scrollHeight + 'px';
-			
-			// Set explicit height first to prevent hiccup
 			cardElement.style.height = currentHeight;
 			cardElement.style.maxHeight = currentHeight;
-			
-			// Animate collapse
+
 			requestAnimationFrame(() => {
 				cardElement.style.maxHeight = '0';
 				cardElement.style.opacity = '0';
@@ -442,37 +544,40 @@ const userPrefs = {
 
 			setTimeout(() => {
 				cardElement.remove();
-				// Trigger reflow to ensure smooth animation of remaining elements
 				document.getElementById('selected-subjects-container').offsetHeight;
 			}, 500);
 
-			updateURLState();
 			generateSchedules();
 		}
 
 		function generateSchedules() {
-			const sameGroup = document.getElementById('same-group').checked;
+			const sameGroup = islandState.getPreference('sameGroup');
 			const options = { sameGroup };
 
-			schedules = scheduleGenerator.generateSchedules(selectedSubjects, options);
+			const selectedSubjects = islandState.getSelectedSubjects();
+			const newSchedules = scheduleGenerator.generateSchedules(selectedSubjects, options);
 
-			if (schedules.length > 0) {
-				schedules = scheduleGenerator.sortSchedules(schedules, {
-					deadHoursWeight: parseInt(document.getElementById('dead-hours').value) || 0,
-					freeDaysWeight: parseInt(document.getElementById('free-days').value) || 0
+			if (newSchedules.length > 0) {
+				const sortedSchedules = scheduleGenerator.sortSchedules(newSchedules, {
+					deadHoursWeight: islandState.getPreference('deadHours') || 0,
+					freeDaysWeight: islandState.getPreference('freeDays') || 0
 				});
+				schedules = sortedSchedules;
+			} else {
+				schedules = newSchedules;
 			}
 
 			currentScheduleIndex = 0;
+			islandState.setCurrentScheduleIndex(0);
+			emitScheduleUpdate();
 			updateScheduleDisplay();
 		}
 
 		function updateScheduleDisplay() {
 			const scheduleTable = document.querySelector('#schedule-container');
 			const currentSchedule = schedules[currentScheduleIndex] || {};
-			const showCapacity = document.getElementById('show-capacity').checked;
+			const showCapacity = islandState.getPreference('showCapacity');
 
-			// Update navigation elements
 			const prevBtn = document.getElementById('prev-schedule');
 			const nextBtn = document.getElementById('next-schedule');
 			const counter = document.querySelector('.schedule-counter');
@@ -490,12 +595,12 @@ const userPrefs = {
 				scheduleIndexInput.value = currentScheduleIndex + 1;
 			}
 
-			// Update schedule table
 			const hours = [];
 			for (let hour = 8; hour <= 20; hour++) {
 				hours.push(`${hour}-${hour + 1}h`);
 			}
 			const days = ['', 'Dilluns', 'Dimarts', 'Dimecres', 'Dijous', 'Divendres'];
+			const selectedSubjects = islandState.getSelectedSubjects();
 
 			let tableHTML = `
 				<div class="schedule-container overflow-x-auto">
@@ -520,9 +625,8 @@ const userPrefs = {
 
 					if (cellContent) {
 					const [subject, group] = cellContent.split(' ');
-					const subjectData = selectedSubjects[subject]?.[group];
-					const capacity = subjectData?.capacity;
-					const strCapacity = capacity ? ` (${capacity.places_lliures}/${capacity.places_totals})` : "";
+					const groupCapacity = islandState.getCapacity(subject, group);
+					const strCapacity = groupCapacity ? ` (${groupCapacity.places_lliures}/${groupCapacity.places_totals})` : "";
 					const bgColor = generateSubjectColor(subject);
 					const textColorClass = shouldUseBlackText(bgColor) ? 'text-black' : 'text-white';
 
@@ -553,60 +657,32 @@ const userPrefs = {
 			scheduleTable.innerHTML = tableHTML;
 		}
 
-		// Navigation functions
 		window.previousSchedule = () => {
-			if (currentScheduleIndex > 0) {
-				currentScheduleIndex--;
-				updateScheduleDisplay();
-				document.getElementById('schedule-index').value = currentScheduleIndex + 1;
-			}
+			eventBus.emit('schedule:prev', {});
 		};
 
 		window.nextSchedule = () => {
-			if (currentScheduleIndex < schedules.length - 1) {
-				currentScheduleIndex++;
-				updateScheduleDisplay();
-				document.getElementById('schedule-index').value = currentScheduleIndex + 1;
-			}
+			eventBus.emit('schedule:next', {});
 		};
 
 		window.goToSchedule = (index) => {
-			const targetIndex = Math.max(1, Math.min(parseInt(index), schedules.length));
-			currentScheduleIndex = targetIndex - 1;
-			updateScheduleDisplay();
-			document.getElementById('schedule-index').value = targetIndex;
+			eventBus.emit('schedule:goto', { index });
 		};
 
 		// Preferences and options
 		function setupPreferences() {
-			// Load saved preferences
-			const prefs = {
-				sameGroup: UserPreferences.load('sameGroup', true),
-				showCapacity: UserPreferences.load('showCapacity', true),
-				deactivateFullGroups: UserPreferences.load('deactivateFullGroups', true),
-				deadHours: UserPreferences.load('deadHours', 0),
-				freeDays: UserPreferences.load('freeDays', 0)
-			};
+			document.getElementById('same-group').checked = islandState.getPreference('sameGroup');
+			document.getElementById('show-capacity').checked = islandState.getPreference('showCapacity');
+			document.getElementById('deactivate-full-groups').checked = islandState.getPreference('deactivateFullGroups');
+			document.getElementById('dead-hours').value = islandState.getPreference('deadHours');
+			document.getElementById('free-days').value = islandState.getPreference('freeDays');
 
-			// Apply preferences to UI
-			document.getElementById('same-group').checked = prefs.sameGroup;
-			document.getElementById('show-capacity').checked = prefs.showCapacity;
-			document.getElementById('deactivate-full-groups').checked = prefs.deactivateFullGroups;
-			document.getElementById('dead-hours').value = prefs.deadHours;
-			document.getElementById('free-days').value = prefs.freeDays;
-
-			// Save preferences when changed
 			['same-group', 'show-capacity', 'deactivate-full-groups'].forEach(id => {
 				const element = document.getElementById(id);
 				if (element) {
 					element.addEventListener('change', (e) => {
 						const prefName = id.replace('-', '');
-						UserPreferences.save(prefName, e.target.checked);
-						if (id === 'same-group') {
-							generateSchedules();
-						} else if (id === 'show-capacity') {
-							updateScheduleDisplay();
-						}
+						eventBus.emit('preference:change', { key: prefName, value: e.target.checked });
 					});
 				}
 			});
@@ -616,8 +692,7 @@ const userPrefs = {
 				if (element) {
 					element.addEventListener('change', (e) => {
 						const prefName = id.replace('-', '');
-						UserPreferences.save(prefName, parseInt(e.target.value));
-						generateSchedules();
+						eventBus.emit('preference:change', { key: prefName, value: parseInt(e.target.value) });
 					});
 				}
 			});
@@ -640,30 +715,7 @@ const userPrefs = {
 					updateBtn.textContent = 'Actualitzant...';
 
 					try {
-						const capacity = await fibApi.getCapacity();
-						capacityData = capacity;
-
-						// Update all subject cards with new capacity data
-						for (const subject of Object.keys(selectedSubjects)) {
-							const card = document.querySelector(`[data-subject="${subject}"]`);
-							if (card) {
-								const checkboxes = card.querySelectorAll('input[data-group]');
-								checkboxes.forEach(checkbox => {
-									const group = checkbox.dataset.group;
-									const groupCapacity = parseSubjectCapacity(capacity, subject, group);
-									const isFull = groupCapacity?.places_lliures === 0;
-
-									checkbox.disabled = isFull;
-									if (isFull && checkbox.checked) {
-										checkbox.checked = false;
-										delete selectedSubjects[subject][group];
-									}
-								});
-							}
-						}
-
-						updateScheduleDisplay();
-						updateURLState();
+						eventBus.emit('capacity:update', {});
 					} catch (error) {
 						console.error('Error updating capacity:', error);
 					} finally {
@@ -673,19 +725,5 @@ const userPrefs = {
 				});
 			}
 		}
-
-		// Initialize everything
-		document.addEventListener('DOMContentLoaded', () => {
-			setupSearch();
-			setupPreferences();
-			setupCapacityUpdate();
-			initializeFromURL();
-
-			// Setup navigation button event listeners
-			const prevBtn = document.getElementById('prev-schedule');
-			const nextBtn = document.getElementById('next-schedule');
-			if (prevBtn) prevBtn.addEventListener('click', () => window.previousSchedule());
-			if (nextBtn) nextBtn.addEventListener('click', () => window.nextSchedule());
-		});
 	</script>
 </Layout>
