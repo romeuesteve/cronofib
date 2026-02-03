@@ -318,6 +318,7 @@ async function handleDeactivateFullGroups() {
         updateCheckboxes(checkbox => {
             checkbox.disabled = false;
         });
+        updateURLParams();
     } else {
         try {
             const capacity_data = await getCapacity();
@@ -330,6 +331,7 @@ async function handleDeactivateFullGroups() {
                 }
             });
             startGeneratingSchedules();
+            updateURLParams();
         } catch (error) {
             console.error('Error:', error);
         }
@@ -351,6 +353,11 @@ function updateURLParams() {
     let baseURL = window.location.origin + window.location.pathname;
     let newURL = baseURL;
     let params = [];
+    const deactivateFullGroups = document.getElementById('deactivateFullGroups');
+
+    if (deactivateFullGroups) {
+        params.push(`deactivateFullGroups=${deactivateFullGroups.checked ? '1' : '0'}`);
+    }
     
     for (let assig in selectedAssigs) {
         for (let group in selectedAssigs[assig]) {
@@ -370,6 +377,12 @@ function updateURLParams() {
 function loadAssigsFromURL() {
     let params = new URLSearchParams(window.location.search);
     let assigGroups = params.getAll('a');
+    const deactivateFullGroupsParam = params.get('deactivateFullGroups');
+    const deactivateFullGroups = document.getElementById('deactivateFullGroups');
+
+    if (deactivateFullGroups && deactivateFullGroupsParam !== null) {
+        deactivateFullGroups.checked = deactivateFullGroupsParam === '1';
+    }
     
     let assigMap = {};
     
